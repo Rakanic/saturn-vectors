@@ -13,10 +13,13 @@ extern uint8_t b_src[] __attribute__((aligned(64)));
 extern uint32_t r[] __attribute__((aligned(64)));
 extern uint32_t rt[] __attribute__((aligned(64)));
 
-// #define TCM_BASE 0x70000000
+#define TCM_BASE 0x70000000
+#define TCM_BASE_RES (0x70000000 + M * K)
+// #define TCM_BASE_RES 0x70000000
 
 uint8_t *a;
 uint8_t *b;
+uint32_t *r_dst;
 
 void matmul_opu() {
     int cycles_start;
@@ -62,7 +65,11 @@ void matmul_opu() {
 void matmul_bdot_i(int check) {
     int cycles_start;
     int cycles_end;
+#ifdef TCM_BASE_RES
+    uint32_t *res = (uint32_t *) TCM_BASE_RES;
+#else
     uint32_t res[M * N];
+#endif
     memset(res, 0, M * N * sizeof(uint32_t));
     int vl;
     asm volatile("csrr %0, cycle" : "=r"(cycles_start));
@@ -107,15 +114,79 @@ void matmul_bdot_i(int check) {
             b_base_2 += K;
             asm volatile("vle8.v v31, (%0)" :: "r"(b_base_2));
 
-            for (int i = 0; i < M; i ++) {
-                uint8_t *a_base = a + i * K + k;
-                uint32_t *res_base = res + i * N + j;
-                asm volatile("vle8.v v8, (%0)" :: "r"(a_base));
-                asm volatile("vle8.v v10, (%0)" :: "r"(res_base));
-                VQBDOTUA_VV(V10, V16, V8);
-                VQBDOTUA_VV(V10, V25, V8);
-                asm volatile("vse8.v v10, (%0)" :: "r"(res_base));
+            uint8_t *a_base = a + k;
+            uint32_t *res_base = res + j;
+            uint8_t *a_base_next = a_base + K;
+            uint32_t *res_base_next = res_base + N;
+            asm volatile("vle8.v v8, (%0)" :: "r"(a_base));
+            asm volatile("vle8.v v12, (%0)" :: "r"(res_base));
+            for (int i = 0; i < M - 4; i += 4) {
+                asm volatile("vle8.v v9, (%0)" :: "r"(a_base_next));
+                VQBDOTUA_VV(V12, V16, V8);
+                a_base_next += K;
+                asm volatile("vle8.v v13, (%0)" :: "r"(res_base_next));
+                res_base_next += N;
+                VQBDOTUA_VV(V12, V25, V8);
+                asm volatile("vse8.v v12, (%0)" :: "r"(res_base));
+                res_base += N;
+
+                asm volatile("vle8.v v10, (%0)" :: "r"(a_base_next));
+                VQBDOTUA_VV(V13, V16, V9);
+                a_base_next += K;
+                asm volatile("vle8.v v14, (%0)" :: "r"(res_base_next));
+                res_base_next += N;
+                VQBDOTUA_VV(V13, V25, V9);
+                asm volatile("vse8.v v13, (%0)" :: "r"(res_base));
+                res_base += N;
+
+                asm volatile("vle8.v v11, (%0)" :: "r"(a_base_next));
+                VQBDOTUA_VV(V14, V16, V10);
+                a_base_next += K;
+                asm volatile("vle8.v v15, (%0)" :: "r"(res_base_next));
+                res_base_next += N;
+                VQBDOTUA_VV(V14, V25, V10);
+                asm volatile("vse8.v v14, (%0)" :: "r"(res_base));
+                res_base += N;
+
+                asm volatile("vle8.v v8, (%0)" :: "r"(a_base_next));
+                VQBDOTUA_VV(V15, V16, V11);
+                a_base_next += K;
+                asm volatile("vle8.v v12, (%0)" :: "r"(res_base_next));
+                res_base_next += N;
+                VQBDOTUA_VV(V15, V25, V11);
+                asm volatile("vse8.v v15, (%0)" :: "r"(res_base));
+                res_base += N;
             }
+            asm volatile("vle8.v v9, (%0)" :: "r"(a_base_next));
+            VQBDOTUA_VV(V12, V16, V8);
+            asm volatile("vle8.v v13, (%0)" :: "r"(res_base_next));
+            VQBDOTUA_VV(V12, V25, V8);
+            asm volatile("vse8.v v12, (%0)" :: "r"(res_base));
+            a_base_next += K;
+            res_base += N;
+            res_base_next += N;
+
+            asm volatile("vle8.v v10, (%0)" :: "r"(a_base_next));
+            VQBDOTUA_VV(V13, V16, V9);
+            asm volatile("vle8.v v14, (%0)" :: "r"(res_base_next));
+            VQBDOTUA_VV(V13, V25, V9);
+            asm volatile("vse8.v v13, (%0)" :: "r"(res_base));
+            a_base_next += K;
+            res_base += N;
+            res_base_next += N;
+
+            asm volatile("vle8.v v11, (%0)" :: "r"(a_base_next));
+            VQBDOTUA_VV(V14, V16, V10);
+            asm volatile("vle8.v v15, (%0)" :: "r"(res_base_next));
+            VQBDOTUA_VV(V14, V25, V10);
+            asm volatile("vse8.v v14, (%0)" :: "r"(res_base));
+            a_base_next += K;
+            res_base += N;
+            res_base_next += N;
+
+            VQBDOTUA_VV(v15, V16, V11);
+            VQBDOTUA_VV(V15, V25, V11);
+            asm volatile("vse8.v v15, (%0)" :: "r"(res_base));
         }
     }
 
@@ -627,73 +698,21 @@ void matmul_bdot_multi_acc_unroll_m_32_rescheduled_old(int check) {
 */
 
 int debug() {
+
+    char buf[256];
+
     int vl;
-    int a = 128;
-
-    // vd
-    VSETVLI_ALTFMT_X0(8, SEW_E32, LMUL_M1, 0);
-    asm volatile("vmv.v.i v24, -1");
-    asm volatile("vse32.v v24, (%0)" :: "r"(r));
-    asm volatile("vmv.v.i v25, -2");
-    asm volatile("vmv.v.i v26, -3");
-    asm volatile("vmv.v.i v27, -4");
-    asm volatile("vmv.v.i v28, -5");
-    asm volatile("vmv.v.i v29, -6");
-    asm volatile("vmv.v.i v30, -7");
-    asm volatile("vmv.v.i v31, -8");
-
-    VSETVLI_ALTFMT(vl, a, SEW_E8, LMUL_M1, 0);
-    // vs2
-    asm volatile("vmv.v.i v0, 2");
-    asm volatile("vmv.v.i v1, 3");
-    asm volatile("vmv.v.i v2, 4");
-    asm volatile("vmv.v.i v3, 5");
-    asm volatile("vmv.v.i v4, 6");
-    asm volatile("vmv.v.i v5, 7");
-    asm volatile("vmv.v.i v6, 8");
-    asm volatile("vmv.v.i v7, 9");
-    // vs1
-    asm volatile("vmv.v.i v8, 10");
-    asm volatile("vmv.v.i v9, 11");
-    asm volatile("vmv.v.i v10, 12");
-    asm volatile("vmv.v.i v11, 13");
-    asm volatile("vmv.v.i v12, 14");
-    asm volatile("vmv.v.i v13, 15");
-    asm volatile("vmv.v.i v14, -16");
-    asm volatile("vmv.v.i v15, -15");
-
-    for (int i = 0; i < 20; i ++) {
-        VQBDOTUA_VV(V24, V0, V8);
-        VSETVLI_ALTFMT_X0(8, SEW_E32, LMUL_M1, 0);
-        asm volatile("vle32.v v24, (%0)" :: "r"(r));
-        VSETVLI_ALTFMT_X0(a, SEW_E8, LMUL_M1, 0);
-        VQBDOTUA_VV(V25, V0, V8);
-        VQBDOTUA_VV(V26, V0, V8);
-        VQBDOTUA_VV(V27, V0, V8);
-        VQBDOTUA_VV(V28, V0, V8);
-        VQBDOTUA_VV(V29, V0, V8);
-        VQBDOTUA_VV(V30, V0, V8);
-        VQBDOTUA_VV(V31, V0, V8);
+    VSETVLI_ALTFMT(vl, 256, SEW_E8, LMUL_M1, 0);
+    for (int i = 0; i < vl; i ++) {
+        buf[i] = i;
     }
-
-    int out;
-    VSETVLI_ALTFMT_X0(8, SEW_E32, LMUL_M1, 0);
-    asm volatile("vmv.x.s %0, v24" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v25" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v26" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v27" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v28" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v29" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v30" : "=r"(out));
-    printf("%d\n", out);
-    asm volatile("vmv.x.s %0, v31" : "=r"(out));
-    printf("%d\n", out);
+    asm volatile("vle8.v v0, (%0)" :: "r"(buf) : "memory");
+    char out;
+    for (int i = 0; i < vl; i ++) {
+        asm volatile("vmv.x.s %0, v0" : "=r"(out));
+        printf("%d\n", out);
+        asm volatile("vslide1down.vx v0, v0, zero");
+    }
 
     return 0;
 }
@@ -702,28 +721,19 @@ int main() {
 
 #ifdef TCM_BASE
     a = (uint8_t *) TCM_BASE;
-    b = a + M * K;
-
+    // b = a + M * K;
+    
     memcpy(a, a_src, M * K);
-    memcpy(b, b_src, N * K);
+    // memcpy(b, b_src, N * K);
 #else
     a = a_src;
-    b = b_src;
 #endif
-
-    // matmul_bdot_simple(0);
-    // matmul_bdot_simple(1);
+    b = b_src;
 
     matmul_bdot_i(0);
     matmul_bdot_i(1);
 
     exit(0);
-
-    // printf("Test\n");
-
-    // exit(0);
-
-    // return 0;
 
     debug();
 

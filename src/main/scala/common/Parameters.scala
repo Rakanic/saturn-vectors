@@ -67,7 +67,8 @@ object VectorParams {
     vsiqEntries = 32,
     vrfBanking = 8,
     useBDot = true,
-    nBDotSeqs = 4
+    nBDotSeqs = 4,
+    coalesceStoreLoad = true
   )
 
   def opuParams = mxParams.copy(
@@ -396,6 +397,7 @@ case class VectorParams(
   nBDotSeqs: Int = 0,
   bdotPipeDepth: Int = 2,
   bdotAccDelay: Int = 1,
+  coalesceStoreLoad: Boolean = false,
 ) {
   def opuInsns = Seq(
     saturn.insns.OPMACC.VV,
@@ -449,6 +451,7 @@ trait HasVectorParams extends HasVectorConsts { this: HasCoreParameters =>
   def nBDotSeqs = vParams.nBDotSeqs
   def bdotPipeDepth = vParams.bdotPipeDepth
   def bdotAccDelay = vParams.bdotAccDelay
+  def coalesceStoreLoad = vParams.coalesceStoreLoad
 
   def opuParams = OPUParameters()
 

@@ -3,9 +3,9 @@
 import random
 from typing import TextIO
 
-m = 32
-n = 32
-k = 512
+m = 512
+n = 16
+k = 2048
 
 a = [random.randrange(256) for _ in range(m * k)]
 b = [random.randrange(256) for _ in range(n * k)]
